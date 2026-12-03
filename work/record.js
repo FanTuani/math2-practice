@@ -64,6 +64,7 @@ function recordCell(p,q){
 }
 function recordTotal(paper){
   let score=0, scored=0, marked=false, maximum=0;
+  let carelessLoss=0, learnedLoss=0;
   for(const q of paper.questions){
     const key=paper.year+'-'+q.position;
     const points=practiceText[key].points;
@@ -71,7 +72,10 @@ function recordTotal(paper){
     maximum+=points;
     if(value!==null)marked=true;
     if(value!==null && /^\d+$/.test(value) && Number(value)<=points){
-      score+=points-Number(value);
+      const loss=Number(value);
+      score+=points-loss;
+      if(loss && readRecord('careless-'+key)==='1')carelessLoss+=loss;
+      else if(loss && readRecord('learned-'+key)==='1')learnedLoss+=loss;
       scored++;
     }
   }
@@ -81,8 +85,11 @@ function recordTotal(paper){
   const displayed=manual??(marked?String(score):'-');
   const different=manual!==null && Number(manual)!==score;
   const color=complete?' style="--score-color:'+recordGradient((130-Number(displayed))/30)+'"':'';
-  const label=paper.year+' 年 · '+(manual!==null?'手填 '+manual+' 分，':'')+'逐题累计 '+score+' 分，点击编辑总分';
-  return '<button type="button" class="record-total" data-total="'+paper.year+'" data-max="'+maximum+'" data-sum="'+score+'"'+(different?' data-different':'')+color+' title="'+label+'" aria-label="'+label+'">'+displayed+'</button>';
+  const projected=loss=>displayed==='-'?'-':String(Math.min(maximum,Number((Number(displayed)+loss).toFixed(10))));
+  const careless=projected(carelessLoss), learned=projected(carelessLoss+learnedLoss);
+  const label=paper.year+' 年，实得 '+displayed+'，加回粗心 '+careless+'，再加已学会 '+learned+'，逐题累计 '+score+' 分，点击编辑总分';
+  return '<button type="button" class="record-total score-layout" data-total="'+paper.year+'" data-max="'+maximum+'" data-sum="'+score+'"'+(different?' data-different':'')+(displayed==='-'?' data-empty':'')+color+' title="'+label+'" aria-label="'+label+'">'+
+    '<strong class="score-actual">'+displayed+'</strong><span class="score-careless">'+careless+'</span><span class="score-learned">'+learned+'</span></button>';
 }
 function refreshRecordedScore(key){
   const isTotal=key.startsWith('total-');
@@ -110,7 +117,7 @@ function editTotal(button){
   const canUndo=latest?.kind==='fill' && latest.target===key;
   recordEditor.innerHTML='<header><strong id="record-heading">'+year+' 年总分</strong><span>逐题累计 '+button.dataset.sum+' 分</span></header><form class="total-form"><input aria-label="手填总分" type="number" min="0" max="'+button.dataset.max+'" step="any" placeholder="0–'+button.dataset.max+'"><button type="submit">保存</button></form><div class="rec-bulk"><button type="button" data-fill-year '+(count?'':'disabled')+'>未标记补满分 <small>'+count+' 题</small></button></div><footer>'+(canUndo?'<button type="button" class="rec-undo">撤销补全</button>':'')+'<button class="rec-clear" type="button">恢复逐题合计</button></footer>';
   const input=recordEditor.querySelector('input');
-  input.value=previous??(button.textContent==='-'?'':button.textContent);
+  input.value=previous??(button.hasAttribute('data-empty')?'':button.dataset.sum);
   function commit(value){
     if(readRecord(key)!==previous){dismissRecord();refreshWorkspaceData();recordNotice.textContent='总分已更新，请重新编辑';return;}
     if(!applyRecordChanges(key,year+' 年总分',[[key,value]]))return;
@@ -215,6 +222,8 @@ recordEditor.addEventListener('click',event=>{
       const cell=results.querySelector('[data-record="'+recordKey+'"]');
       const {p,q}=entriesByKey.get(recordKey);
       if(cell)cell.outerHTML=recordCell(p,q);
+      const total=results.querySelector('[data-total="'+p.year+'"]');
+      if(total)total.outerHTML=recordTotal(p);
     }
     return;
   }
