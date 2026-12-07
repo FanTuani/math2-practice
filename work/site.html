@@ -101,8 +101,6 @@ dialog{background:#1a2130;color:var(--text);border:1px solid #444f63;border-radi
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 __PRACTICE_CSS__
-__RECORD_CSS__
-.record-shell{width:100%;max-width:none}
 .matrix-scroll{container-type:inline-size;padding-inline:clamp(6px,1vw,18px)}
 .matrix-scroll .matrix{
   width:100%;
@@ -114,7 +112,6 @@ __RECORD_CSS__
 .matrix-scroll .matrix tbody td{padding-inline:1px}
 .matrix-scroll .progress .bar{max-width:100%}
 @container (max-width:560px){
-  .matrix-scroll .rec-cell{font-size:min(11px,calc(var(--matrix-pitch)*.8))}
   .matrix-scroll .matrix .subject-heading span{font-size:10px;padding-inline:0}
   .matrix-scroll .matrix .year{font-size:12px}
   .matrix-scroll .year small{display:block;margin:0}
@@ -140,8 +137,8 @@ __RECORD_CSS__
 </style>
 </head>
 <body>
-<aside class="rail"><div class="mark" aria-label="数学二">∑</div><nav class="view-tabs" aria-label="进度视图"><button type="button" data-view="records" aria-pressed="true"><span class="nav-icon" aria-hidden="true">▤</span>真题记录</button><button type="button" data-view="matrix" aria-pressed="false"><span class="nav-icon" aria-hidden="true">▦</span>真题矩阵</button><button type="button" data-view="bank" aria-pressed="false"><span class="nav-icon" aria-hidden="true">▧</span>题海</button><button type="button" data-view="review" aria-pressed="false"><span class="nav-icon" aria-hidden="true">◷</span>待复习</button></nav></aside>
-<header class="top"><div class="top-inner"><div class="breadcrumb"><span>数学二</span><span aria-hidden="true">/</span><h1 id="view-title">真题记录</h1></div><div class="source"><span id="daguan-connect"></span></div></div></header>
+<aside class="rail"><div class="mark" aria-label="数学二">∑</div><nav class="view-tabs" aria-label="进度视图"><button type="button" data-view="matrix" aria-pressed="true"><span class="nav-icon" aria-hidden="true">▦</span>真题矩阵</button><button type="button" data-view="bank" aria-pressed="false"><span class="nav-icon" aria-hidden="true">▧</span>题海</button><button type="button" data-view="review" aria-pressed="false"><span class="nav-icon" aria-hidden="true">◷</span>待复习</button></nav></aside>
+<header class="top"><div class="top-inner"><div class="breadcrumb"><span>数学二</span><span aria-hidden="true">/</span><h1 id="view-title">真题矩阵</h1></div><div class="source"><span id="daguan-connect"></span></div></div></header>
 <main class="workspace">
 <section class="summary" aria-label="所选年份与科目的进度">
   <div class="distribution"><div class="distribution-line"><strong>当前范围掌握分布</strong><span id="scope-count"></span></div><div class="bar" id="overall" aria-hidden="true"></div><div class="legend" id="legend" aria-label="按掌握状态筛选"></div></div>
@@ -157,8 +154,6 @@ __RECORD_CSS__
 </section>
 <p class="foot"><a href="https://github.com/wangziyu1234/Mathematics-II-#readme" target="_blank" rel="noreferrer">原卷与分类来源</a></p>
 </main>
-<span id="record-notice" role="status"></span>
-<section id="record-editor" popover="auto" role="dialog" aria-labelledby="record-heading"></section>
 <dialog id="detail" aria-labelledby="detail-title"><div id="detail-body"></div></dialog>
 <script id="snapshot" type="application/json">__RECORDS__</script>
 <script id="taxonomy" type="application/json">__TOPICS__</script>
@@ -203,7 +198,7 @@ const dialog = document.querySelector('#detail');
 const body = document.querySelector('#detail-body');
 const bankControls = document.querySelector('#bank-controls');
 const bankSearch = document.querySelector('#bank-search');
-let view = 'records';
+let view = 'matrix';
 let statusFilter = '';
 let subject = 'all';
 let bankMode = 'map';
@@ -223,7 +218,7 @@ function selectedPapers(){
   const [lo,hi=lo]=range.value.split('-').map(Number);
   return papers.filter(p=>p.year>=lo && p.year<=hi);
 }
-const matchesSubject = q => view==='records' || subject === 'all' || q.subject === subject;
+const matchesSubject = q => subject === 'all' || q.subject === subject;
 const isWeak = q => q.status === 'P' || q.status === 'N';
 function renderSummary(questions){
   const counts = totalStatuses(questions);
@@ -244,11 +239,10 @@ function cell(p,q,compact,muted=false){
   return '<button type="button" class="cell s-'+q.status+dim+'" data-q="'+p.year+'-'+q.position+'" aria-label="'+label+'" title="'+label+'">'+text+'</button>';
 }
 function renderMatrix(rows,entries){
-  const recording=view==='records';
-  const query=recording?'':matrixSearch.value.trim();
-  const filtered=!recording && (chapterFilter || query);
+  const query=matrixSearch.value.trim();
+  const filtered=chapterFilter || query;
   const matches=filtered?new Set(searchQuestions(entries.filter(({q})=>!chapterFilter || q.chapterId===chapterFilter),query).map(({q})=>q)):null;
-  const relevantSubjects=Object.keys(subjects).filter(key=>recording || subject==='all' || key===subject);
+  const relevantSubjects=Object.keys(subjects).filter(key=>subject==='all' || key===subject);
   const bands=matrixTypes.flatMap(([kind,type])=>{
     const groups=relevantSubjects.flatMap(key=>{
       const perYear=new Map(rows.map(p=>[p.year,p.questions.filter(q=>q.type===type && q.subject===key)]));
@@ -277,18 +271,14 @@ function renderMatrix(rows,entries){
       return Array.from({length:width},(_,index)=>{
         const q=items[index];
         const edge=index===0?(groupIndex?' subject-start':bandIndex?' type-start':''):'';
-        return '<td class="lane-'+key+edge+'">'+(q?(recording?recordCell(p,q):cell(p,q,true,matches&&!matches.has(q))):'')+'</td>';
+        return '<td class="lane-'+key+edge+'">'+(q?cell(p,q,true,matches&&!matches.has(q)):'')+'</td>';
       }).join('');
     }).join('')).join('');
-    const progress=recording?recordTotal(p):questions.length?'<b>'+marked+'</b> / '+questions.length+'<div class="bar" aria-hidden="true">'+segments(counts)+'</div>':'—';
+    const progress=questions.length?'<b>'+marked+'</b> / '+questions.length+'<div class="bar" aria-hidden="true">'+segments(counts)+'</div>':'—';
     return '<tr><th scope="row"><button type="button" class="year" data-year="'+p.year+'">'+p.year+(p.partial?'<small>节选</small>':'')+'</button></th>'+cells+'<td class="progress">'+progress+'</td></tr>';
   }).join('');
   const columns=bands.reduce((count,group)=>count+group.width,0);
-  const head='<thead><tr><th rowspan="2" scope="col">年份</th>'+typeHeaders+'<th rowspan="2" scope="col">'+(recording?'<span class="score-layout score-heading"><strong class="score-actual">实得</strong><span class="score-careless">加回粗心</span><span class="score-learned">再加已学会</span></span>':'已标记')+'</th></tr><tr>'+subjectHeaders+'</tr></thead>';
-  if(recording){
-    results.innerHTML='<div class="record-shell"><div class="matrix-scroll"><table class="matrix record-matrix" style="--columns:'+columns+'" aria-label="逐题扣分记录">'+colgroups+head+'<tbody>'+html+'</tbody></table></div></div>';
-    return;
-  }
+  const head='<thead><tr><th rowspan="2" scope="col">年份</th>'+typeHeaders+'<th rowspan="2" scope="col">已标记</th></tr><tr>'+subjectHeaders+'</tr></thead>';
   results.innerHTML='<div class="bank-layout matrix-layout">'+bankDirectory(entries)+'<div class="matrix-scroll"><table class="matrix" style="--columns:'+columns+'" aria-label="按年份、题型和科目排列的真题矩阵">'+colgroups+head+'<tbody>'+html+'</tbody></table></div></div>';
 }
 function reviewMarkup(items,showTopic=false){
@@ -556,18 +546,17 @@ function renderBank(entries){
     mapResize.observe(viewport);
   }
 }
-const viewTitles={matrix:'真题矩阵',records:'真题记录',bank:'题海',review:'待复习'};
+const viewTitles={matrix:'真题矩阵',bank:'题海',review:'待复习'};
 function render(){
   mapResize.disconnect();
   document.querySelector('#view-title').textContent=viewTitles[view];
   for(const [attr,value] of [['data-view',view],['data-subject',subject],['data-bank-mode',bankMode]]){
     for(const option of document.querySelectorAll('button['+attr+']'))option.setAttribute('aria-pressed',String(option.getAttribute(attr)===value));
   }
-  const rows=view==='records'?papers:selectedPapers();
+  const rows=selectedPapers();
   bankControls.hidden=view!=='bank';
-  summary.hidden=view==='matrix' || view==='records';
-  document.querySelector('.toolbar').hidden=view==='records';
-  footer.hidden=view==='bank' || view==='records';
+  summary.hidden=view==='matrix';
+  footer.hidden=view==='bank';
   matrixTools.hidden=view!=='matrix';
   (view==='matrix'?document.querySelector('#matrix-legend'):summary.querySelector('.distribution')).append(legend);
   const entries=rows.flatMap(p=>p.questions.filter(matchesSubject).map(q=>({p,q})));
@@ -576,11 +565,10 @@ function render(){
     return;
   }
   renderSummary(entries.map(({q})=>q));
-  if(view==='matrix' || view==='records')renderMatrix(rows,entries);
+  if(view==='matrix')renderMatrix(rows,entries);
   else results.innerHTML=reviewMarkup(entries.filter(({q})=>isWeak(q) && (!statusFilter || q.status===statusFilter)));
 }
 __PRACTICE_JS__
-__RECORD_JS__
 document.querySelector('.view-tabs').addEventListener('click',event=>{
   const tab=event.target.closest('[data-view]');
   if(!tab || view===tab.dataset.view)return;
@@ -615,10 +603,6 @@ subjectFilter.addEventListener('click',event=>{
   render();
 });
 results.addEventListener('click',event=>{
-  const total=event.target.closest('[data-total]');
-  if(total){editTotal(total);return;}
-  const record=event.target.closest('[data-record]');
-  if(record){activateRecord(record);return;}
   const module=event.target.closest('[data-module]');
   if(module){openModule(module.dataset.module);return;}
   const zoom=event.target.closest('[data-zoom]');
@@ -699,7 +683,7 @@ function clearPaperLink(){
   }
 }
 function displayWorkspace(saved){
-  view=Object.hasOwn(viewTitles,saved?.view)?saved.view:'records';
+  view=Object.hasOwn(viewTitles,saved?.view)?saved.view:'matrix';
   subject=Object.hasOwn(subjects,saved?.subject)?saved.subject:'all';
   bankMode=saved?.bankMode==='weak'?'weak':'map';
   chapterFilter=Object.hasOwn(chapters,saved?.chapterFilter)?saved.chapterFilter:'';
