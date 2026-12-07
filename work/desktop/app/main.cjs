@@ -136,7 +136,9 @@ if (app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     nativeTheme.themeSource = 'dark';
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      {role:'appMenu'}, {role:'editMenu'},
+      {role:'appMenu'},
+      {label:'文件', submenu:[{label:'关闭窗口', role:'close', accelerator:'CmdOrCtrl+W'}]},
+      {role:'editMenu'},
       {label:'导航', submenu:[
         {label:'后退', accelerator:'CmdOrCtrl+[', click:() => historyStep(false)},
         {label:'前进', accelerator:'CmdOrCtrl+]', click:() => historyStep(true)},
