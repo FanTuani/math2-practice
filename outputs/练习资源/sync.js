@@ -271,7 +271,7 @@
       try {
         const next = await request('session');
         if (typeof next.csrf !== 'string') throw new Error('同步服务未启动');
-        if (session.connectionId !== next.connectionId) { observations.clear(); presentations.clear(); favoriteMessages.clear(); }
+        if (session.connectionId !== next.connectionId) { window.dispatchEvent(new CustomEvent('daguan:bank-progress',{detail:{marks:{},more:false}})); observations.clear(); presentations.clear(); favoriteMessages.clear(); }
         session = next.connectionId && next.connectionId === expiredId ? {...next,connected:false,canWrite:false} : next;
         available = true; globalError = '';
         if (session.connected) localStorage.setItem(accountKey,session.connectionId);
@@ -529,6 +529,7 @@
     try {
       const updates = await request('updates',{connectionId:connection,fresh});
       if (connection !== session.connectionId || updates.connectionId !== connection) return;
+      window.dispatchEvent(new CustomEvent('daguan:bank-progress',{detail:{marks:updates.displayMarks || {},more:updates.more}}));
       feedStatus = updates.more ? '正在补齐云端变更' : '已检查云端变更';
       if (updates.unmatched?.length) feedStatus += ' · 待核对的大观园题号：' + updates.unmatched.map(id=>'#'+id).join('、');
       clearTimeout(catchupTimer);

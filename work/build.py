@@ -8,6 +8,7 @@ import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+from build_bank import build_bank
 from build_content import REVISION, build_content
 
 WORK = Path(__file__).resolve().parent
@@ -71,16 +72,17 @@ def blank_papers(source, chapters, topics):
     return papers
 
 
-def build(source):
+def build(source, bank_source=None):
     chapters, topics = catalogue(source)
     papers = blank_papers(source, chapters, topics)
     contents = build_content(source, papers)
     if len(contents) != 586:
         raise ValueError(f"2001–2026 年应有 586 题，读到 {len(contents)} 题")
+    bank = build_bank(bank_source, papers, contents, chapters, OUTPUT.parent)
     page = (WORK / "site.html").read_text(encoding="utf-8")
     for slot, file in (("PRACTICE_JS", "practice.js"), ("PRACTICE_CSS", "practice.css")):
         page = page.replace(f"__{slot}__", (WORK / file).read_text(encoding="utf-8"))
-    for slot, data in (("RECORDS", papers), ("TOPICS", chapters), ("CONTENT", contents)):
+    for slot, data in (("BANK", bank), ("RECORDS", papers), ("TOPICS", chapters), ("CONTENT", contents)):
         value = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("<", "\\u003c")
         page = page.replace(f"__{slot}__", value)
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +94,7 @@ def build(source):
             temporary_page.unlink(missing_ok=True)
             raise
     temporary_page.replace(OUTPUT)
-    print(f"已构建 {len(papers)} 份试卷、{len(contents)} 题，初始进度全部未标记。\n{OUTPUT}")
+    print(f"已构建 {len(papers)} 份数二矩阵原卷，三卷题海共 {len(contents)} 题，初始进度全部未标记。\n{OUTPUT}")
 
 
 def download_source(folder):
@@ -115,14 +117,15 @@ def download_source(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, help="本地 Mathematics-II 题库根目录")
+    parser.add_argument("--bank-source",type=Path,help="本地三卷题库根目录，默认下载固定版本")
     args = parser.parse_args()
     if args.source:
-        build(args.source.resolve())
+        build(args.source.resolve(), args.bank_source)
         return
     with tempfile.TemporaryDirectory(prefix="math2-source-") as folder:
         checkout = Path(folder)
         download_source(checkout)
-        build(checkout)
+        build(checkout, args.bank_source)
 
 
 if __name__ == "__main__":

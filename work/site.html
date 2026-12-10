@@ -146,9 +146,9 @@ __PRACTICE_CSS__
 </section>
 <section class="board" aria-label="原卷练习标记">
   <div class="toolbar">
-    <div class="filters"><select id="range" aria-label="选择年份范围"></select><div class="subject-filter" role="group" aria-label="按科目筛选"><button type="button" data-subject="all" aria-pressed="true">全部科目</button><button type="button" data-subject="calc" class="subject-calc" aria-pressed="false">高数</button><button type="button" data-subject="linear" class="subject-linear" aria-pressed="false">线代</button></div></div>
+    <div class="filters"><select id="range" aria-label="选择年份范围"></select><div class="subject-filter" role="group" aria-label="按科目筛选"><button type="button" data-subject="all" aria-pressed="true">全部科目</button><button type="button" data-subject="calc" class="subject-calc" aria-pressed="false">高数</button><button type="button" data-subject="linear" class="subject-linear" aria-pressed="false">线代</button><button type="button" data-subject="prob" aria-pressed="false" hidden>概率统计</button></div></div>
     <div class="matrix-tools" id="matrix-tools"><input id="matrix-search" type="search" class="bank-search" aria-label="搜索真题" placeholder="按年份、题号或知识点查找"><div id="matrix-legend"></div></div>
-    <div class="bank-controls" id="bank-controls" hidden><div class="tabs" role="group" aria-label="题海视图"><button type="button" data-bank-mode="map" aria-pressed="true">知识点地图</button><button type="button" data-bank-mode="weak" aria-pressed="false">薄弱队列</button></div><input id="bank-search" type="search" class="bank-search" aria-label="搜索专题、题型或年份题号" placeholder="搜索专题、题型或题号，如 2024.16"></div>
+    <div class="bank-controls" id="bank-controls" hidden><div class="tabs" role="group" aria-label="真题范围"><button type="button" data-bank-scope="ii" aria-pressed="true">仅数二</button><button type="button" data-bank-scope="all" aria-pressed="false">数一二三</button></div><div class="tabs" role="group" aria-label="题海视图"><button type="button" data-bank-mode="map" aria-pressed="true">知识点地图</button><button type="button" data-bank-mode="weak" aria-pressed="false">薄弱队列</button></div><input id="bank-search" type="search" class="bank-search" aria-label="搜索专题、题型或年份题号" placeholder="搜索专题、题型或题号，如 2024.16"></div>
   </div>
   <div class="scroll" id="results"></div>
 </section>
@@ -156,6 +156,7 @@ __PRACTICE_CSS__
 </main>
 <dialog id="detail" aria-labelledby="detail-title"><div id="detail-body"></div></dialog>
 <script id="snapshot" type="application/json">__RECORDS__</script>
+<script id="bank-content" type="application/json">__BANK__</script>
 <script id="taxonomy" type="application/json">__TOPICS__</script>
 <script id="question-content" type="application/json">__CONTENT__</script>
 <script src="练习资源/reader.js"></script>
@@ -164,7 +165,7 @@ __PRACTICE_CSS__
 'use strict';
 const labels = { M:'掌握', P:'不熟练', N:'不会', u:'未标记' };
 const statusKeys = Object.keys(labels);
-const subjects = {calc:'高数', linear:'线代'};
+const subjects = {calc:'高数', linear:'线代', prob:'概率统计'};
 const matrixTypes=[['choice','选择题'],['fill','填空题'],['essay','解答题']];
 const chapters = JSON.parse(document.querySelector('#taxonomy').textContent);
 const papers = JSON.parse(document.querySelector('#snapshot').textContent).map(raw => {
@@ -202,21 +203,51 @@ let view = 'matrix';
 let statusFilter = '';
 let subject = 'all';
 let bankMode = 'map';
+let bankScope = localStorage.getItem('math2.bank.scope')==='all'?'all':'ii';
+const bankContent=JSON.parse(document.getElementById('bank-content').textContent);
+const paperNames=['','数一','数二','数三'];
+const questionKey=(p,q)=>q.key || p.year+'-'+q.position;
+const bankPapers=[...papers];
+const extraPapers=new Map();
+for(const [key,year,position,type,topicId] of bankContent.extra){
+  const chapterId=topicId.split('.')[0],chapter=chapters[chapterId];
+  if(!extraPapers.has(year))extraPapers.set(year,{year,questions:[]});
+  extraPapers.get(year).questions.push({key,position,number:String(position),type,chapterId,topicId,topic:chapter.topics[topicId],subject:chapter.subject,status:'u'});
+}
+bankPapers.push(...extraPapers.values());
+function inBankScope(p,q){
+  return bankScope==='all'||bankContent.refs[questionKey(p,q)].some(([code])=>code===2);
+}
+function paperRefs(p,q){
+  return bankContent.refs[questionKey(p,q)].map(([code,n])=>paperNames[code]+'第'+n+'题').join('／');
+}
 let chapterFilter = '';
 let detailOrigin;
 let bankQuestions=[];
+let bankSyncPending=false;
 const periods = [['all','全部年份'],['2021-2026','2021–2026'],['2011-2020','2011–2020'],['2001-2010','2001–2010']];
-range.replaceChildren(...[...periods, ...papers.map(p=>[String(p.year),p.year+' 年'])].map(([value,text])=>new Option(text,value)));
+let rangeMode='';
+function setRangeYears(){
+  const mode=view==='bank'?'bank':'matrix';
+  if(rangeMode===mode)return;
+  rangeMode=mode;
+  const selected=range.value;
+  const rows=mode==='bank'?[...new Set(bankPapers.map(p=>p.year))].sort((a,b)=>b-a).map(year=>({year})):papers;
+  range.replaceChildren(...[...periods, ...(mode==='bank'?[['1987-2000','1987–2000']]:[]), ...rows.map(p=>[String(p.year),p.year+' 年'])].map(([value,text])=>new Option(text,value)));
+  range.value=Array.from(range.options).some(o=>o.value===selected)?selected:'all';
+}
+setRangeYears();
 const totalStatuses = questions => Object.fromEntries(statusKeys.map(s=>[s,questions.filter(q=>q.status===s).length]));
 const percent = (part,total) => total ? (100*part/total).toFixed(1)+'%' : '0%';
 const segments = counts => statusKeys.filter(s=>counts[s]).map(s=>'<i class="s-'+s+'" style="flex:'+counts[s]+'"></i>').join('');
 const paperLink = year => 'https://github.com/wangziyu1234/Mathematics-II-/blob/main/'+encodeURIComponent(year+'年考研数学二试题.md');
 const statusText = status => '<span class="status s-'+status+'"><i class="dot" aria-hidden="true"></i>'+labels[status]+'</span>';
-const titleText = (paper,q) => paper.year+' 年 · '+(paper.sectioned || paper.partial ? '原卷 '+q.number : '第 '+q.number+' 题');
+const titleText = (paper,q) => view==='bank' ? paper.year+' 年 · '+paperRefs(paper,q) : paper.year+' 年 · '+(paper.sectioned || paper.partial ? '原卷 '+q.number : '第 '+q.number+' 题');
 function selectedPapers(){
-  if (range.value==='all') return papers;
+  const rows=view==='bank'?bankPapers:papers;
+  if (range.value==='all') return rows;
   const [lo,hi=lo]=range.value.split('-').map(Number);
-  return papers.filter(p=>p.year>=lo && p.year<=hi);
+  return rows.filter(p=>p.year>=lo && p.year<=hi);
 }
 const matchesSubject = q => subject === 'all' || q.subject === subject;
 const isWeak = q => q.status === 'P' || q.status === 'N';
@@ -236,7 +267,7 @@ function cell(p,q,compact,muted=false){
   const text = compact ? '' : q.number;
   const dim = muted || (compact && statusFilter && q.status!==statusFilter) ? ' dim' : '';
   const label = titleText(p,q)+'，'+subjects[q.subject]+'，'+q.type+'，'+labels[q.status];
-  return '<button type="button" class="cell s-'+q.status+dim+'" data-q="'+p.year+'-'+q.position+'" aria-label="'+label+'" title="'+label+'">'+text+'</button>';
+  return '<button type="button" class="cell s-'+q.status+dim+'" data-q="'+questionKey(p,q)+'" aria-label="'+label+'" title="'+label+'">'+text+'</button>';
 }
 function renderMatrix(rows,entries){
   const query=matrixSearch.value.trim();
@@ -284,16 +315,23 @@ function renderMatrix(rows,entries){
 function reviewMarkup(items,showTopic=false){
   items.sort((a,b)=>Number(a.q.status==='P')-Number(b.q.status==='P') || b.p.year-a.p.year || a.q.position-b.q.position);
   return items.length ? '<p class="list-note">'+items.length+' 题 · 不会优先，同状态按年份从新到旧</p><table class="list"><thead><tr><th scope="col">年份</th><th scope="col">原卷题号</th><th scope="col">科目</th><th scope="col">'+(showTopic?'知识点':'题型')+'</th><th scope="col">掌握状态</th></tr></thead><tbody>'+items.map(({p,q})=>
-    '<tr><td>'+p.year+'</td><td><button type="button" data-q="'+p.year+'-'+q.position+'">'+q.number+'</button></td><td class="subject-text subject-'+q.subject+'">'+subjects[q.subject]+'</td><td>'+(showTopic?q.topic:q.type)+'</td><td>'+statusText(q.status)+'</td></tr>'
+    '<tr><td>'+p.year+'</td><td><button type="button" data-q="'+questionKey(p,q)+'">'+(view==='bank'?paperRefs(p,q):q.number)+'</button></td><td class="subject-text subject-'+q.subject+'">'+subjects[q.subject]+'</td><td>'+(showTopic?q.topic:q.type)+'</td><td>'+statusText(q.status)+'</td></tr>'
   ).join('')+'</tbody></table>' : '<p class="empty">当前筛选下没有待复习题。</p>';
 }
 function searchQuestions(entries,query){
   if (!query) return entries;
+  if(view==='bank'){
+    const source=query.match(/^(?:(\d{4})\s*年?\s*)?数(?:学)?([一二三123])(?:\s*第?\s*(\d+)\s*题?)?$/);
+    if(source){
+      const code=Number(source[2])||' 一二三'.indexOf(source[2]);
+      return entries.filter(({p,q})=>(!source[1] || p.year===Number(source[1])) && bankContent.refs[questionKey(p,q)].some(([c,n])=>(bankScope==='all'||c===2) && c===code && (!source[3]||n===Number(source[3]))));
+    }
+  }
   const exact = query.match(/^(\d{4})(?:[ .·－\-年]+(?:第\s*)?(\d{1,2})\s*题?|年)?$/);
-  if (exact) return entries.filter(({p,q})=>p.year===Number(exact[1]) && (!exact[2] || q.position===Number(exact[2])));
+  if (exact) return entries.filter(({p,q})=>p.year===Number(exact[1]) && (!exact[2] || (view==='bank'?bankContent.refs[questionKey(p,q)].some(([c,n])=>(bankScope==='all'||c===2) && n===Number(exact[2])):q.position===Number(exact[2]))));
   const terms = query.toLowerCase().split(/\s+/);
   return entries.filter(({p,q})=>{
-    const text = [p.year, subjects[q.subject], q.type, q.topic, chapters[q.chapterId].name, q.number, p.year+'.'+q.position].join(' ').toLowerCase();
+    const text = [p.year,view==='bank'?paperRefs(p,q):'', subjects[q.subject], q.type, q.topic, chapters[q.chapterId].name, q.number, p.year+'.'+q.position].join(' ').toLowerCase();
     return terms.every(term=>text.includes(term));
   });
 }
@@ -477,7 +515,7 @@ function drawMap(host,width,height,panels){
       context.fill();
       context.stroke();
       const title=titleText(p,q)+'，'+q.topic+'，'+labels[q.status];
-      hits.push('<button type="button" class="map-target" data-q="'+p.year+'-'+q.position+'" aria-label="'+title+'" title="'+title+'" style="left:'+left+'px;top:'+top+'px;width:'+tileWidth+'px;height:'+tileHeight+'px"></button>');
+      hits.push('<button type="button" class="map-target" data-q="'+questionKey(p,q)+'" aria-label="'+title+'" title="'+title+'" style="left:'+left+'px;top:'+top+'px;width:'+tileWidth+'px;height:'+tileHeight+'px"></button>');
     });
   }
   host.querySelector('.map-targets').innerHTML=hits.join('');
@@ -530,13 +568,13 @@ function applyMapZoom(viewport,zoom){
 }
 function renderBank(entries){
   const scope=chapterFilter?entries.filter(({q})=>q.chapterId===chapterFilter):entries;
-  const matched=searchQuestions(scope,bankSearch.value.trim());
+  const matched=searchQuestions(scope,bankSearch.value.trim()).sort((a,b)=>b.p.year-a.p.year || a.q.position-b.q.position);
   renderSummary(matched.map(({q})=>q));
   const visible=matched.filter(({q})=>(bankMode==='map' || isWeak(q)) && (!statusFilter || statusFilter===q.status));
   bankQuestions=visible;
   const heading=chapterFilter?chapters[chapterFilter].name:(bankMode==='map'?'题海全图':'薄弱队列');
   const controls=bankMode==='map' && visible.length?'<span class="map-actions"><button type="button" data-zoom="-1" aria-label="缩小地图">−</button><button type="button" data-zoom="0" aria-label="恢复全图">全图</button><button type="button" data-zoom="1" aria-label="放大地图">+</button></span>':'';
-  results.innerHTML='<div class="bank-layout">'+bankDirectory(entries)+'<section class="bank-main"><div class="bank-head"><h2>'+heading+'</h2><button class="start-practice" data-module="scope" '+(visible.length?'':'disabled')+'>练当前筛选（'+visible.length+'）</button>'+controls+'<small role="status">'+visible.length+' 题</small></div>'+
+  results.innerHTML='<div class="bank-layout">'+bankDirectory(entries)+'<section class="bank-main"><div class="bank-head"><h2>'+heading+'</h2><button class="start-practice" data-module="scope" '+(visible.length?'':'disabled')+'>练当前筛选（'+visible.length+'）</button>'+controls+'<small role="status"><span class="bank-syncing" title="大观园历史标记正在核对" '+(bankSyncPending?'':'hidden')+'>同步中 · </span>'+visible.length+' 题</small></div>'+
     (bankMode==='map'?(visible.length?bankMap(visible.length):'<p class="empty">当前筛选下没有匹配的题目。</p>'):reviewMarkup(visible,true))+'</section></div>';
   const viewport=results.querySelector('.map-viewport');
   if(viewport){
@@ -550,7 +588,12 @@ const viewTitles={matrix:'真题矩阵',bank:'题海',review:'待复习'};
 function render(){
   mapResize.disconnect();
   document.querySelector('#view-title').textContent=viewTitles[view];
-  for(const [attr,value] of [['data-view',view],['data-subject',subject],['data-bank-mode',bankMode]]){
+  setRangeYears();
+  const combined=view==='bank'&&bankScope==='all';
+  subjectFilter.querySelector('[data-subject=prob]').hidden=!combined;
+  if(!combined && subject==='prob')subject='all';
+  if(view!=='bank' && chapterFilter && Number(chapterFilter)>12)chapterFilter='';
+  for(const [attr,value] of [['data-view',view],['data-subject',subject],['data-bank-mode',bankMode],['data-bank-scope',bankScope]]){
     for(const option of document.querySelectorAll('button['+attr+']'))option.setAttribute('aria-pressed',String(option.getAttribute(attr)===value));
   }
   const rows=selectedPapers();
@@ -559,7 +602,7 @@ function render(){
   footer.hidden=view==='bank';
   matrixTools.hidden=view!=='matrix';
   (view==='matrix'?document.querySelector('#matrix-legend'):summary.querySelector('.distribution')).append(legend);
-  const entries=rows.flatMap(p=>p.questions.filter(matchesSubject).map(q=>({p,q})));
+  const entries=rows.flatMap(p=>p.questions.filter(q=>matchesSubject(q) && (view!=='bank'||inBankScope(p,q))).map(q=>({p,q})));
   if (view==='bank') {
     renderBank(entries);
     return;
@@ -573,7 +616,9 @@ document.querySelector('.view-tabs').addEventListener('click',event=>{
   const tab=event.target.closest('[data-view]');
   if(!tab || view===tab.dataset.view)return;
   enterWorkspacePage();
+  if(view==='bank' && Number(chapterFilter)>12)chapterFilter='';
   view=tab.dataset.view;
+  if(view!=='bank' && subject==='prob')subject='all';
   statusFilter='';
   render();
 });
@@ -588,6 +633,14 @@ range.addEventListener('change',render);
 matrixSearch.addEventListener('input',render);
 bankSearch.addEventListener('input',render);
 bankControls.addEventListener('click',event=>{
+  const scope=event.target.closest('[data-bank-scope]')?.dataset.bankScope;
+  if(scope && scope!==bankScope){
+    enterWorkspacePage();
+    bankScope=scope;localStorage.setItem('math2.bank.scope',scope);
+    if(scope==='ii' && subject==='prob')subject='all';
+    if(chapterFilter && !bankPapers.some(p=>p.questions.some(q=>q.chapterId===chapterFilter && inBankScope(p,q))))chapterFilter='';
+    render();return;
+  }
   const button=event.target.closest('[data-bank-mode]');
   if (!button || bankMode===button.dataset.bankMode) return;
   enterWorkspacePage();
@@ -648,7 +701,7 @@ function refreshWorkspaceData(){
   restoreWorkspacePosition(position);
 }
 function captureWorkspace(){
-  return {view,subject,bankMode,chapterFilter,statusFilter,range:range.value,
+  return {view,subject,bankMode,bankScope,chapterFilter,statusFilter,range:range.value,
     matrixQuery:matrixSearch.value,bankQuery:bankSearch.value,position:workspacePosition(),practice:getPracticeResumeState()};
 }
 function saveWorkspace(snapshot=captureWorkspace()){
@@ -685,6 +738,8 @@ function clearPaperLink(){
 function displayWorkspace(saved){
   view=Object.hasOwn(viewTitles,saved?.view)?saved.view:'matrix';
   subject=Object.hasOwn(subjects,saved?.subject)?saved.subject:'all';
+  if(saved?.bankScope)bankScope=saved.bankScope==='all'?'all':'ii';
+  setRangeYears();
   bankMode=saved?.bankMode==='weak'?'weak':'map';
   chapterFilter=Object.hasOwn(chapters,saved?.chapterFilter)?saved.chapterFilter:'';
   statusFilter=statusKeys.includes(saved?.statusFilter)?saved.statusFilter:'';

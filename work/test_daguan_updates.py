@@ -36,7 +36,7 @@ class InboundUpdates(unittest.TestCase):
 
     def tool(self, name, args):
         if name == 'learning_practice_events_list':
-            return {'items': self.scoped if args.get('filter_list_id') == 'exam-math-2' else [self.event]}
+            return {'items': self.scoped if args.get('filter_list_id') == 'exam' else [self.event]}
         if name == 'question_get':
             return self.question if args['question_id'] == self.question['id'] else {'id': args['question_id']}
         if name == 'question_search':
@@ -60,6 +60,17 @@ class InboundUpdates(unittest.TestCase):
         self.search['total'] = 1
         self.question['source'] = '2039数二（1）'
         self.assertEqual(self.bridge.updates()['items'], [])
+
+    def test_shared_question_has_one_map_tile_without_cross_paper_number_collisions(self):
+        self.bridge.local_papers={'2040-1': (True, self.question['stem']), 'm1-2040-1': (True,'another stem')}
+        self.bridge.source_keys={'m1-2040-3':'2040-1'}
+        self.question['source']='2040数一二（一3、二1）'
+        self.search['total']=2
+        result=self.bridge.updates()
+        self.assertEqual(result['displayMarks'],{'2040-1':'P'})
+        self.assertFalse(result['items'])
+        self.assertFalse(self.bridge.store.data['links'])
+        self.assertEqual(server.split_paper_key('m1-2040-1'),('一','2040','1'))
 
     def test_all_personal_math_ii_events_are_examined_with_a_budget(self):
         self.scoped = [{'id': qid, 'question_id': qid} for qid in range(21, 13, -1)]
