@@ -7,9 +7,7 @@ const originalImage = md.renderer.rules.image;
 md.renderer.rules.image = (tokens, index, options, env, self) => {
   const image = tokens[index];
   const url = image.attrGet('src') || '';
-  const prefix = encodeURI('练习资源/全卷题图/');
-  const paperFigure = url.startsWith(prefix) && /^[\w-]+\.(?:png|jpg|svg)$/.test(url.slice(prefix.length));
-  if (!paperFigure && !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url)) return md.utils.escapeHtml(image.content);
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(url)) return md.utils.escapeHtml(image.content);
   image.attrSet('loading', 'lazy');
   return originalImage(tokens, index, options, env, self);
 };

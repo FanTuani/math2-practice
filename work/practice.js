@@ -1,6 +1,6 @@
 const practiceText = JSON.parse(document.querySelector('#question-content').textContent);
-const entriesByKey = new Map(bankPapers.flatMap(p=>p.questions.map(q=>{
-  const key=questionKey(p,q);
+const entriesByKey = new Map(papers.flatMap(p=>p.questions.map(q=>{
+  const key=p.year+'-'+q.position;
   return [key,{key,p,q,initial:q.status}];
 })));
 const markPrefix='math2.practice.mark.v1.';
@@ -22,10 +22,7 @@ function practiceIcon(name){return '<svg viewBox="0 0 24 24" fill="none" stroke=
 function paperNumber(entry){
   return entry.p.sectioned || entry.p.partial ? entry.q.number : '第'+entry.q.number+'题';
 }
-function practiceQuestionTitle(entry){return entry.p.year+'年'+(view==='bank'?paperRefs(entry.p,entry.q):paperNumber(entry));}
-function relatedEntries(entry){
-  return topicsById.get(entry.q.topicId).filter(e=>view==='bank'?inBankScope(e.p,e.q):!e.q.key);
-}
+function practiceQuestionTitle(entry){return entry.p.year+'年'+paperNumber(entry);}
 let practiceQueue=[], practiceIndex=0, practiceTitle='', practiceMode='single', cardObserver;
 let currentTrigger, lastNotifiedKey='', dirtyOverview=false, stopScrollRestore;
 const nextVersion=()=>crypto.randomUUID?.() ?? String(Date.now())+'-'+Math.random().toString(36).slice(2);
@@ -85,24 +82,6 @@ window.addEventListener('storage',event=>{
   for(const entry of affected){loadMark(entry);refreshHighlights(entry);}
   dirtyOverview=true;refreshOverview();
 });
-let displayedHistory=new Set();
-window.addEventListener('daguan:bank-progress',({detail:{marks,more}})=>{
-  bankSyncPending=Boolean(more);
-  const label=results.querySelector('.bank-syncing');
-  if(label)label.hidden=!bankSyncPending;
-  const next=new Set(Object.keys(marks));
-  for(const key of new Set([...displayedHistory,...next])){
-    const entry=entriesByKey.get(key);
-    if(!entry || entry.version!=='snapshot' || entry.pending)continue;
-    const status=marks[key]??entry.initial;
-    if(!statusKeys.includes(status) || entry.q.status===status)continue;
-    entry.q.status=status;
-    dirtyOverview=true;
-    refreshHighlights(entry);
-  }
-  displayedHistory=next;
-  refreshOverview();
-});
 let overviewFrame;
 window.addEventListener('daguan:state',event=>{
   const {key,status,version,confirmed,adopt}=event.detail||{};
@@ -117,7 +96,7 @@ window.addEventListener('daguan:state',event=>{
   }
 });
 function activeEntries(){
-  let entries=selectedPapers().flatMap(p=>p.questions.filter(q=>matchesSubject(q) && (view!=='bank'||inBankScope(p,q))).map(q=>({p,q})));
+  let entries=selectedPapers().flatMap(p=>p.questions.filter(matchesSubject).map(q=>({p,q})));
   if(view==='review'||view==='bank' && bankMode==='weak')entries=entries.filter(({q})=>isWeak(q));
   if(statusFilter)entries=entries.filter(({q})=>q.status===statusFilter);
   return searchQuestions(entries,view==='bank'?bankSearch.value.trim():view==='matrix'?matrixSearch.value.trim():'');
@@ -136,16 +115,16 @@ function handleDetail(event){
   const target=event.target.closest('[data-q],[data-year]');
   if(!target)return;
   const entry=entriesByKey.get(target.dataset.q);
-  if(!entry){const p=papers.find(p=>p.year===Number(target.dataset.year));if(p)openPractice(p.questions.filter(q=>matchesSubject(q) && (view!=='bank'||inBankScope(p,q))).map(q=>({p,q})),p.year+' 年数二原卷','list');return;}
+  if(!entry){const p=papers.find(p=>p.year===Number(target.dataset.year));if(p)openPractice(p.questions.filter(matchesSubject).map(q=>({p,q})),p.year+' 年数二原卷','list');return;}
   const {p,q}=entry;
   let queue,name;
   if(view==='bank' && bankMode==='map'){queue=bankQuestions.filter(({q:item})=>item.topicId===q.topicId);name=q.topic;}
   else if(view==='review'||view==='bank'){queue=Array.from(results.querySelectorAll('[data-q]'),button=>entriesByKey.get(button.dataset.q));name='待复习';}
-  else{queue=p.questions.filter(q=>matchesSubject(q) && (view!=='bank'||inBankScope(p,q))).map(q=>({p,q}));name=p.year+' 年数二原卷';}
+  else{queue=p.questions.filter(matchesSubject).map(q=>({p,q}));name=p.year+' 年数二原卷';}
   openPractice(queue,name,'single',entry.key);
 }
 function openPractice(items,title,mode,key){
-  const queue=items.map(({p,q})=>entriesByKey.get(questionKey(p,q)));
+  const queue=items.map(({p,q})=>entriesByKey.get(p.year+'-'+q.position));
   if(!queue.length)return;
   enterWorkspacePage();
   showPractice(queue,title,mode,key);
@@ -288,13 +267,13 @@ function fillCard(card){
     return '<button type="button" class="pr-choice" data-letter="'+letter+'" aria-pressed="false"><b>'+letter+'</b><span>'+safelyRender(option||letter)+'</span></button>';
   }).join('')+'</div>':'';
   card.classList.remove('pr-skeleton');card.dataset.ready='1';
-  const related=relatedEntries(entry).length>1;
+  const related=topicsById.get(q.topicId).length>1;
   card.classList.toggle('pr-stacked',related);
   const tag=(name,text)=>'<span class="pr-tag '+name+'">'+text+'</span>';
   const actions='<div class="pr-head-actions"><span class="pr-copy-note" role="status"></span><button type="button" class="pr-copy" data-copy aria-label="复制题目" title="复制题目">'+practiceIcon('copy')+'</button><button type="button" class="pr-favorite" data-favorite aria-pressed="false" aria-label="收藏">'+practiceIcon('star')+'</button></div>';
   const tabs=related?'<div class="pr-stack-tabs" role="group" aria-label="题卡切换"><button type="button" data-face="original" aria-pressed="true">原题</button><button type="button" data-face="related" aria-pressed="false">同考点</button></div>':'';
   const markNames={M:'掌握',P:'不熟',N:'不会'},markIcons={M:'check',P:'unsure',N:'cross'};
-  card.innerHTML=tabs+'<div class="pr-sheet"><header class="pr-card-head"><div class="pr-tags">'+tag('pr-year',entry.p.year)+tag('pr-index',view==='bank'?paperRefs(entry.p,q):paperNumber(entry))+
+  card.innerHTML=tabs+'<div class="pr-sheet"><header class="pr-card-head"><div class="pr-tags">'+tag('pr-year',entry.p.year)+tag('pr-index',paperNumber(entry))+
     (Number.isFinite(data.points)?tag('pr-points',data.points+'分'):'')+'</div>'+actions+'</header>'+
     '<div class="pr-original"><div class="pr-stem">'+safelyRender(data.prompt||data.stem)+'</div>'+optionMarkup+
     '<div class="pr-controls"><div class="pr-context"><span>'+subjects[q.subject]+' · '+q.topic+'</span>'+
@@ -314,7 +293,7 @@ function switchCardFace(card,entry,face){
   const original=card.querySelector('.pr-original'),related=card.querySelector('.pr-related');
   original.hidden=showRelated;related.hidden=!showRelated;
   if(showRelated && !related.childElementCount){
-    const matches=relatedEntries(entry).filter(e=>e!==entry);
+    const matches=topicsById.get(entry.q.topicId).filter(e=>e!==entry);
     related.innerHTML='<h3>'+entry.q.topic+'</h3><div class="pr-related-list">'+matches.map(e=>
       '<button type="button" class="pr-related-item" data-related="'+e.key+'"><strong>'+practiceQuestionTitle(e)+'</strong><span>'+e.q.type+'</span></button>').join('')+'</div>';
   }
@@ -347,7 +326,7 @@ function showAnswer(card,entry){
   if(!open){area.replaceChildren();return;}
   if(area.childElementCount)return;
   area.innerHTML='<section class="pr-answer"><h3>参考答案</h3><div class="pr-reading">'+safelyRender(data.answer)+'</div></section>'+
-    (data.explanation?'<section class="pr-solution"><h3>解析</h3><div class="pr-reading">'+safelyRender(data.explanation)+'</div></section>':'');
+    '<section class="pr-solution"><h3>解析</h3><div class="pr-reading">'+safelyRender(data.explanation)+'</div></section>';
   if(data.answerSource?.startsWith('https://github.com/wangziyu1234/Mathematics-II-/')){
     const link=document.createElement('a');
     link.href=data.answerSource;link.textContent='查看解析来源';link.target='_blank';link.rel='noreferrer';link.className='pr-answer-source';area.append(link);
@@ -460,7 +439,7 @@ body.addEventListener('click',event=>{
     const next=entriesByKey.get(target.dataset.related);
     if(!next || next.q.topicId!==entry.q.topicId)return;
     enterWorkspacePage();
-    practiceQueue=relatedEntries(entry);practiceIndex=practiceQueue.indexOf(next);
+    practiceQueue=topicsById.get(entry.q.topicId);practiceIndex=practiceQueue.indexOf(next);
     practiceMode='single';practiceTitle=entry.q.topic;paintPractice();
     body.querySelector('.pr-back').focus({preventScroll:true});return;
   }

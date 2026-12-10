@@ -123,20 +123,12 @@ def same_formulae(local, remote):
 def numbered_sources(source):
     """Only complete original-paper references qualify for first-time linking."""
     aliases = {}
-    def add(year, paper, number, alias):
-        prefix = {'一':'m1-', '二':'', '三':'m3-'}[paper]
-        aliases[f'{prefix}{year}-{number}'] = alias
-    text = re.sub(r'\s+', '', unicodedata.normalize('NFKC', source or ''))
-    for alias in re.split(r'[;。]', text):
-        match = re.fullmatch(r'(\d{4})年?数(?:学)?([一二三])(?:第?([1-9]\d?)题|\(([1-9]\d?)\))', alias)
+    text = unicodedata.normalize('NFKC', source or '')
+    for part in re.split(r'[;,、。\n]', text):
+        alias = re.sub(r'\s+', '', part)
+        match = re.fullmatch(r'(\d{4})年?数(?:学)?二(?:第?([1-9]\d?)题|\(([1-9]\d?)\))', alias)
         if match:
-            add(match[1],match[2],match[3] or match[4],alias)
-            continue
-        shared = re.fullmatch(r'(\d{4})年?数(?:学)?([一二三]{2,3})\(([一二三]\d{1,2}(?:[、,][一二三]\d{1,2})+)\)',alias)
-        if shared:
-            for paper,number in re.findall(r'([一二三])(\d{1,2})',shared[3]):
-                if paper in shared[2]:
-                    add(shared[1],paper,number,alias)
+            aliases[f'{match[1]}-{match[2] or match[3]}'] = alias
     return aliases
 
 
@@ -147,11 +139,8 @@ def hit_source(item):
 
 def exact_exam_source(key, source):
     text = re.sub(r'\s+', '', unicodedata.normalize('NFKC', source))
-    paper, year, number = split_paper_key(key)
-    canonical_source_key = ('' if paper=='二' else 'm'+str(' 一二三'.index(paper))+'-') + year+'-'+number
-    if canonical_source_key in numbered_sources(source):
-        return True
-    return bool(re.search(rf'(?<!\d){year}年?数(?:学)?{paper}(?:第?{number}(?:题)?|\({number}\))(?![0-9])(?:$|[;、,。])', text))
+    year, number = key.split('-')
+    return bool(re.search(rf'(?<!\d){year}年?数(?:学)?二(?:第?{number}(?:题)?|\({number}\))(?![0-9])(?:$|[;、,。])', text))
 
 
 def retry_seconds(obj):
@@ -207,7 +196,6 @@ class Bridge:
         self.throttle_until = 0
         self.refresh_after_rejection = False
         self.local_papers = None
-        self.source_keys = {}
         self.timeline_checked = 0
         self.reset_transport()
 
@@ -451,15 +439,6 @@ class Bridge:
                 return json.loads(match[1])
             records, content = embedded('snapshot'), embedded('question-content')
             self.local_papers = {}
-            if '<script id="bank-content"' in html:
-                bank = embedded('bank-content')
-                for key,year,_,_,_ in bank['extra']:
-                    self.local_papers[key] = (year >= 2004, content[key]['stem'])
-                for key,refs in bank['refs'].items():
-                    _,year,_ = split_paper_key(key)
-                    for stream,ordinal in refs:
-                        alias = (f'm{stream}-' if stream != 2 else '') + f'{year}-{ordinal}'
-                        self.source_keys[alias] = key
             for paper in records:
                 simple = not (paper.get('sectioned') or paper.get('partial') or paper.get('labels'))
                 for ordinal in range(1, sum(group[1] for group in paper['groups']) + 1):
@@ -471,25 +450,18 @@ class Bridge:
         question = self.tool('question_get', {'question_id': qid})
         sources = numbered_sources(question.get('source'))
         local = self.local_catalog()
-        sources = {self.source_keys.get(alias,alias):label for alias,label in sources.items()}
         keys = sources.keys() & local.keys()
-        previews = self.journal().setdefault('displayKeys', {})
-        previews.pop(str(qid), None)
         if question.get('id') == qid and len(keys) == 1:
             key = next(iter(keys))
             simple, stem = local[key]
             remote_stem = question.get('stem') or ''
-            # A published exam reference identifies its map tile even when duplicate
-            # Daguan entries prevent choosing a safe destination for future writes.
-            previews[str(qid)] = key
             if key not in links and (similar_stem(stem, remote_stem) or simple and same_formulae(stem, remote_stem)):
                 # A source label can also occur on duplicate bank entries. Keep ambiguous ones unlinked.
                 result = self.tool('question_search', {'q': sources[key], 'per_page': 2})
                 hits = result.get('items', [])
                 if (result.get('total', len(hits)) == len(hits) == 1 and hits[0].get('id') == qid and
-                        key in {self.source_keys.get(alias,alias) for alias in numbered_sources(hit_source(hits[0]))}):
+                        key in numbered_sources(hit_source(hits[0]))):
                     links[key] = qid
-                    previews.pop(str(qid), None)
                     self.store.save()
                     return key
         return None
@@ -504,10 +476,7 @@ class Bridge:
     def collect_page(self, journal):
         # Ascending pages keep their positions as newer events arrive. Validate the
         # consumed prefix so a changed upstream page is replayed rather than skipped.
-        if journal.get('filter') != 'exam':
-            journal.update(filter='exam', page=1, prefix=[], more=True, unmatched={})
-            journal.pop('boundary', None)
-        args = {'filter_list_id': 'exam', 'time_order': 'asc', 'per_page': 40}
+        args = {'filter_list_id': 'exam-math-2', 'time_order': 'asc', 'per_page': 40}
         page = journal['page']
         if page > 1 and not journal['prefix'] and journal.get('boundary'):
             prior = self.tool('learning_practice_events_list', {**args, 'page': page - 1})['items']
@@ -547,7 +516,7 @@ class Bridge:
                 qid = int(sid)
                 try:
                     key = by_id.get(sid) or self.discover_exam_question(qid, links)
-                    if key or sid in journal.get('displayKeys', {}):
+                    if key:
                         self.state(qid)
                         journal['unmatched'].pop(sid, None)
                     else:
@@ -581,19 +550,14 @@ class Bridge:
             self.timeline_checked = now
         values = journal['values']
         items = [{'key': key, 'id': qid, **values[str(qid)]} for key, qid in links.items() if str(qid) in values]
-        observed = {}
-        for sid, key in journal.get('displayKeys', {}).items():
-            if sid in values and key not in links:
-                observed.setdefault(key,set()).add(values[sid]['status'])
-        display = {key: next(iter(states)) for key, states in observed.items() if len(states)==1}
-        return {'connectionId': journal['connection'], 'items': items, 'displayMarks': display, 'backlog': len(queue),
+        return {'connectionId': journal['connection'], 'items': items, 'backlog': len(queue),
                 'more': bool(queue or journal.get('more')),
                 'unmatched': [int(sid) for sid in journal['unmatched'] if int(sid) not in links.values()]}
 
     def question(self, data):
         self.ready()
         key = question_key(data)
-        paper, year, ordinal = split_paper_key(key)
+        year, ordinal = key.split('-')
         links = self.store.data.setdefault('links', {})
         manual = data.get('id')
         if not manual and key in links:
@@ -609,10 +573,10 @@ class Bridge:
                 raise bad('缺少原卷题号。')
             # Older originals restart numbering within each section. Some Daguan sources instead
             # identify the same question by its sequential position in parentheses.
-            result = self.tool('question_search', {'q': year + '年数学' + paper + '第' + number + '题', 'per_page': 4})
+            result = self.tool('question_search', {'q': year + '年数学二第' + number + '题', 'per_page': 4})
             batches = [result]
             if number != ordinal or not result.get('items'):
-                batches.append(self.tool('question_search', {'q': year + '数' + paper + '（' + ordinal + '）', 'per_page': 4}))
+                batches.append(self.tool('question_search', {'q': year + '数二（' + ordinal + '）', 'per_page': 4}))
             items_by_id = {}
             for batch in batches:
                 rows = batch.get('items', [])
@@ -630,10 +594,6 @@ class Bridge:
             source = hit_source(item)
             stem = item.get('stem') or ''
             candidates.append({'id': qid, 'source': str(source)[:240], 'stem': str(stem)[:750]})
-        if not manual:
-            exact = [hit for hit in candidates if exact_exam_source(key, hit['source'])]
-            if exact:
-                candidates = exact
         if not manual and complete and len(candidates) == 1:
             hit = candidates[0]
             rewritten = (key in numbered_sources(hit['source']) and self.local_catalog().get(key, (False,))[0]
@@ -716,15 +676,9 @@ class Bridge:
         return actual
 
 
-def split_paper_key(key):
-    *prefix, year, number = key.split('-')
-    paper = {'m1':'一','m2':'二','m3':'三'}[prefix[0]] if prefix else '二'
-    return paper, year, number
-
-
 def question_key(data):
     key = data.get('key')
-    if not isinstance(key, str) or not re.fullmatch(r'(?:m[123]-)?(?:19|20)\d{2}-[1-9]\d?', key):
+    if not isinstance(key, str) or not re.fullmatch(r'(?:19|20)\d{2}-[1-9]\d?', key):
         raise bad('无效的卷面题号。')
     return key
 
